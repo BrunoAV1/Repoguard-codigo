@@ -37,7 +37,7 @@ function deveAnalisar(caminho: string): boolean {
   return extensoesTexto.has(ext) || nomesTexto.has(base) || base.startsWith(".env") || caminho.startsWith(".github/workflows/");
 }
 
-export interface ResultadoArquivo { arquivos: ArquivoAnalisado[]; ignorados: number; bytes: number }
+export interface ResultadoArquivo { arquivos: ArquivoAnalisado[]; ignorados: number; bytes: number; caminhos: string[] }
 
 export async function extrairTarGzSeguro(compactado: Uint8Array): Promise<ResultadoArquivo> {
   if (compactado.byteLength > LIMITES.compactado) throw new ScanError("O repositório excede o limite de download.", 413);
@@ -51,6 +51,7 @@ export async function extrairTarGzSeguro(compactado: Uint8Array): Promise<Result
   return new Promise((resolve, reject) => {
     const extract = tar.extract();
     const arquivos: ArquivoAnalisado[] = [];
+    const caminhos: string[] = [];
     let entradas = 0;
     let ignorados = 0;
     let bytes = 0;
@@ -66,6 +67,7 @@ export async function extrairTarGzSeguro(compactado: Uint8Array): Promise<Result
         entradas += 1;
         if (entradas > LIMITES.arquivos) throw new ScanError("O repositório contém arquivos demais para análise segura.", 413);
         const caminho = caminhoSeguro(header.name);
+        if (header.type === "file" && caminho) caminhos.push(caminho);
         if (header.type !== "file" || !caminho || !deveAnalisar(caminho) || arquivos.length >= LIMITES.arquivosAnalisados) {
           ignorados += header.type === "file" ? 1 : 0;
           stream.resume();
@@ -101,7 +103,7 @@ export async function extrairTarGzSeguro(compactado: Uint8Array): Promise<Result
     extract.on("finish", () => {
       if (finalizado) return;
       finalizado = true;
-      resolve({ arquivos, ignorados, bytes });
+      resolve({ arquivos, ignorados, bytes, caminhos });
     });
     extract.on("error", falhar);
     extract.end(descompactado);

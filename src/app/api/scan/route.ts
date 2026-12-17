@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
     if (!entrada.success) return resposta("Informe somente a URL de um repositório público válido.", 400);
     const repo = parseGitHubUrl(entrada.data.url);
     const download = await baixarRepositorioSeguro(repo);
-    const relatorio = criarRelatorio(repo, download.referencia, download.arquivos, download.bytes, download.ignorados);
+    const relatorio = criarRelatorio(repo, download.referencia, download.arquivos, download.bytes, download.ignorados, new Date(), download.caminhos);
     return NextResponse.json(relatorio, { headers: { "Cache-Control": "no-store, max-age=0", "Content-Type": "application/json; charset=utf-8" } });
   } catch (erro) {
     if (erro instanceof ScanError) return resposta(erro.message, erro.status);

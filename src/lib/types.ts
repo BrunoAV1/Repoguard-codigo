@@ -8,6 +8,12 @@ export interface ArquivoAnalisado {
   tamanho: number;
 }
 
+/** Linhas ao redor do achado. Segredos já vêm mascarados — o valor real nunca sai do servidor. */
+export interface Trecho {
+  inicio: number;
+  linhas: string[];
+}
+
 export interface Achado {
   id: string;
   regra: string;
@@ -17,19 +23,27 @@ export interface Achado {
   confianca: Confianca;
   arquivo: string;
   linha: number;
+  coluna?: number;
+  trecho?: Trecho;
   impacto: string;
   recomendacao: string;
   referencia: string;
 }
 
 export interface Relatorio {
-  versao: "1.0";
+  versao: "1.1";
   repositorio: { proprietario: string; nome: string; url: string; referencia: string };
   geradoEm: string;
   score: number;
   classificacao: string;
   resumo: Record<Categoria, number>;
   achados: Achado[];
-  estatisticas: { arquivosAnalisados: number; bytesAnalisados: number; arquivosIgnorados: number };
+  estatisticas: {
+    arquivosAnalisados: number;
+    bytesAnalisados: number;
+    arquivosIgnorados: number;
+    /** Achados descartados porque uma regra bateu o teto de ocorrências. */
+    achadosOmitidos: number;
+  };
   aviso: string;
 }
