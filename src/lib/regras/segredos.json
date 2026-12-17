@@ -1,0 +1,259 @@
+{
+  "version": 1,
+  "rule": [
+    {
+      "id": "aws-access-key-id",
+      "name": "AWS Access Key ID",
+      "severity": "critical",
+      "regex": "\\b((?:AKIA|ASIA)[0-9A-Z]{16})\\b",
+      "secret_group": 1,
+      "recommendation": "Desative a chave no IAM, gere outra e use variáveis de ambiente ou um cofre de segredos."
+    },
+    {
+      "id": "aws-secret-access-key",
+      "name": "AWS Secret Access Key",
+      "severity": "critical",
+      "regex": "aws_?secret_?access_?key\\s*[:=]\\s*[\"']?([A-Za-z0-9/+=]{40})\\b",
+      "secret_group": 1,
+      "case_insensitive": true,
+      "recommendation": "Desative o par de chaves no IAM imediatamente e gere um novo."
+    },
+    {
+      "id": "google-api-key",
+      "name": "Google API Key",
+      "severity": "high",
+      "regex": "\\b(AIza[0-9A-Za-z_\\-]{35})\\b",
+      "secret_group": 1,
+      "recommendation": "Regenere a chave no Google Cloud Console e restrinja por domínio/IP/API."
+    },
+    {
+      "id": "private-key",
+      "name": "Chave privada (PEM/OpenSSH/PGP)",
+      "severity": "critical",
+      "regex": "-----BEGIN ((?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?)-----",
+      "secret_group": 0,
+      "recommendation": "Chaves privadas não devem ser versionadas. Gere um novo par e substitua a chave antiga onde ela era aceita."
+    },
+    {
+      "id": "connection-string-password",
+      "name": "Senha em string de conexão",
+      "severity": "high",
+      "regex": "\\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\\+srv)?|redis|rediss|amqp|amqps|mssql)://[^\\s:/@\"']+:([^\\s@/\"']{3,})@",
+      "secret_group": 1,
+      "recommendation": "Troque a senha do banco e monte a URL a partir de variáveis de ambiente."
+    },
+    {
+      "id": "github-token",
+      "name": "GitHub Token",
+      "severity": "critical",
+      "regex": "\\b(gh[pousr]_[A-Za-z0-9]{36,255})\\b",
+      "secret_group": 1,
+      "recommendation": "Revogue em github.com/settings/tokens. Se for de Actions, use secrets do repositório."
+    },
+    {
+      "id": "github-fine-grained-pat",
+      "name": "GitHub Fine-grained PAT",
+      "severity": "critical",
+      "regex": "\\b(github_pat_[A-Za-z0-9_]{82})\\b",
+      "secret_group": 1,
+      "recommendation": "Revogue em github.com/settings/tokens e gere outro com o mínimo de permissões."
+    },
+    {
+      "id": "gitlab-pat",
+      "name": "GitLab Personal Access Token",
+      "severity": "critical",
+      "regex": "\\b(glpat-[A-Za-z0-9_\\-]{20})\\b",
+      "secret_group": 1,
+      "recommendation": "Revogue o token nas configurações do GitLab."
+    },
+    {
+      "id": "npm-token",
+      "name": "npm Access Token",
+      "severity": "critical",
+      "regex": "\\b(npm_[A-Za-z0-9]{36})\\b",
+      "secret_group": 1,
+      "recommendation": "Revogue em npmjs.com > Access Tokens. Um token vazado permite publicar versões maliciosas do seu pacote."
+    },
+    {
+      "id": "stripe-live-key",
+      "name": "Stripe Live Secret/Restricted Key",
+      "severity": "critical",
+      "regex": "\\b((?:sk|rk)_live_[A-Za-z0-9]{24,})\\b",
+      "secret_group": 1,
+      "recommendation": "Role a chave no painel da Stripe. Chave live dá acesso a cobranças reais."
+    },
+    {
+      "id": "mercadopago-access-token",
+      "name": "Mercado Pago Access Token",
+      "severity": "critical",
+      "regex": "\\b(APP_USR-\\d{16}-\\d{6}-[a-f0-9]{32}-\\d{6,12})\\b",
+      "secret_group": 1,
+      "recommendation": "Renove as credenciais de produção no painel do Mercado Pago (Suas integrações > Credenciais)."
+    },
+    {
+      "id": "openai-api-key",
+      "name": "OpenAI API Key",
+      "severity": "critical",
+      "regex": "\\b(sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_\\-]{20,}T3BlbkFJ[A-Za-z0-9_\\-]{20,})\\b",
+      "secret_group": 1,
+      "recommendation": "Revogue a chave no painel da OpenAI e gere outra. Uma chave vazada permite que terceiros consumam a API na sua conta."
+    },
+    {
+      "id": "anthropic-api-key",
+      "name": "Anthropic API Key",
+      "severity": "critical",
+      "regex": "\\b(sk-ant-(?:api|admin)\\d{2}-[A-Za-z0-9_\\-]{80,})\\b",
+      "secret_group": 1,
+      "recommendation": "Revogue a chave no Claude Console e gere outra."
+    },
+    {
+      "id": "slack-token",
+      "name": "Slack Token",
+      "severity": "high",
+      "regex": "\\b(xox[abposr]-[A-Za-z0-9\\-]{10,})\\b",
+      "secret_group": 1,
+      "recommendation": "Revogue o token no painel do app Slack."
+    },
+    {
+      "id": "slack-webhook",
+      "name": "Slack Incoming Webhook",
+      "severity": "medium",
+      "regex": "(https://hooks\\.slack\\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]+)",
+      "secret_group": 1,
+      "recommendation": "Remova o webhook no Slack e crie outro. Qualquer pessoa com a URL consegue postar no canal."
+    },
+    {
+      "id": "discord-webhook",
+      "name": "Discord Webhook",
+      "severity": "medium",
+      "regex": "(https://(?:ptb\\.|canary\\.)?discord(?:app)?\\.com/api/webhooks/\\d+/[A-Za-z0-9_\\-]+)",
+      "secret_group": 1,
+      "recommendation": "Exclua o webhook nas configurações do canal e crie outro."
+    },
+    {
+      "id": "discord-bot-token",
+      "name": "Discord Bot Token",
+      "severity": "high",
+      "regex": "\\b([MNO][A-Za-z\\d_\\-]{23,27}\\.[A-Za-z\\d_\\-]{6}\\.[A-Za-z\\d_\\-]{27,40})\\b",
+      "secret_group": 1,
+      "recommendation": "Gere um novo token no Discord Developer Portal (Reset Token). O token dá controle total do bot."
+    },
+    {
+      "id": "telegram-bot-token",
+      "name": "Telegram Bot Token",
+      "severity": "high",
+      "regex": "\\b(\\d{8,10}:AA[A-Za-z0-9_\\-]{33})\\b",
+      "secret_group": 1,
+      "recommendation": "Gere um novo token com o @BotFather (/revoke)."
+    },
+    {
+      "id": "sendgrid-api-key",
+      "name": "SendGrid API Key",
+      "severity": "high",
+      "regex": "\\b(SG\\.[A-Za-z0-9_\\-]{22}\\.[A-Za-z0-9_\\-]{43})\\b",
+      "secret_group": 1,
+      "recommendation": "Apague a chave no painel da SendGrid e crie outra com escopo mínimo."
+    },
+    {
+      "id": "jwt",
+      "name": "JSON Web Token",
+      "severity": "medium",
+      "regex": "\\b(eyJ[A-Za-z0-9_\\-]{10,}\\.eyJ[A-Za-z0-9_\\-]{10,}\\.[A-Za-z0-9_\\-]{10,})\\b",
+      "secret_group": 1,
+      "recommendation": "JWT válido funciona como sessão. Se for de produção, invalide (troque o segredo de assinatura ou a sessão)."
+    }
+  ],
+  "generic": {
+    "enabled": true,
+    "severity": "high",
+    "keywords": [
+      "secret",
+      "segredo",
+      "token",
+      "apikey",
+      "api_key",
+      "api-key",
+      "access_key",
+      "accesskey",
+      "private_key",
+      "client_secret",
+      "auth_key",
+      "credential",
+      "credencial"
+    ],
+    "min_length": 16,
+    "min_entropy": 3.5,
+    "password_keywords": [
+      "password",
+      "passwd",
+      "pwd",
+      "senha",
+      "pass"
+    ],
+    "password_min_length": 6
+  },
+  "file": [
+    {
+      "id": "dotenv",
+      "patterns": [
+        ".env",
+        ".env.*"
+      ],
+      "except": [
+        ".env.example",
+        ".env.sample",
+        ".env.template",
+        ".env.dist",
+        ".env.exemplo"
+      ],
+      "severity": "high",
+      "recommendation": "Arquivos .env ficam fora do Git. Adicione ao .gitignore e versione só um .env.example sem valores."
+    },
+    {
+      "id": "ssh-private-key",
+      "patterns": [
+        "id_rsa",
+        "id_dsa",
+        "id_ecdsa",
+        "id_ed25519"
+      ],
+      "severity": "critical",
+      "recommendation": "Chave SSH privada. Gere um novo par e remova a pública antiga de onde ela era aceita."
+    },
+    {
+      "id": "key-material",
+      "patterns": [
+        "*.pem",
+        "*.key",
+        "*.p12",
+        "*.pfx",
+        "*.jks",
+        "*.keystore",
+        "*.ppk"
+      ],
+      "severity": "high",
+      "recommendation": "Certificados/chaves não devem ser versionados. Use um cofre de segredos ou o secret store do CI."
+    },
+    {
+      "id": "password-db",
+      "patterns": [
+        "*.kdbx",
+        ".htpasswd",
+        ".pgpass",
+        ".netrc",
+        "_netrc"
+      ],
+      "severity": "high",
+      "recommendation": "Arquivo de credenciais. Remova do commit e adicione ao .gitignore."
+    },
+    {
+      "id": "terraform-state",
+      "patterns": [
+        "*.tfstate",
+        "*.tfstate.backup"
+      ],
+      "severity": "high",
+      "recommendation": "O state do Terraform guarda segredos em texto puro. Use backend remoto com criptografia."
+    }
+  ]
+}
