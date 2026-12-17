@@ -2,22 +2,50 @@
 
 import { FormEvent, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowDown, Check, ChevronDown, CircleDot, Code2, Download, ExternalLink, FileCode2, GitFork, KeyRound, LoaderCircle, LockKeyhole, ScanLine, ServerCog, ShieldCheck, Sparkles, Workflow } from "lucide-react";
-import type { Achado, Categoria, Relatorio, Severidade } from "@/lib/types";
+import type { Achado, Categoria, Relatorio, Severidade, Trecho } from "@/lib/types";
 
-const categorias: Array<{ id: Categoria; nome: string; descricao: string; icone: typeof KeyRound }> = [
-  { id: "segredos", nome: "Segredos", descricao: "Tokens, chaves e credenciais", icone: KeyRound },
-  { id: "actions", nome: "Automações", descricao: "Permissões e supply chain", icone: Workflow },
-  { id: "infraestrutura", nome: "Infraestrutura", descricao: "Docker, Kubernetes e Terraform", icone: ServerCog },
-  { id: "aplicacao", nome: "Código", descricao: "Padrões inseguros em 9 linguagens", icone: Code2 },
-  { id: "supply-chain", nome: "Dependências", descricao: "Versões e origens de pacotes", icone: FileCode2 },
-  { id: "higiene", nome: "Higiene", descricao: "Políticas e práticas do repositório", icone: ShieldCheck },
+const GITHUB_URL = process.env.NEXT_PUBLIC_GITHUB_URL || "https://github.com/BrunoAV1/Repoguard-codigo";
+const COMMITGUARD_URL = "https://github.com/BrunoAV1/commitguard";
+
+const nomeCategoria: Record<Categoria, string> = {
+  segredos: "Segredos",
+  actions: "GitHub Actions",
+  infraestrutura: "Infraestrutura",
+  aplicacao: "Código",
+  "supply-chain": "Dependências",
+  higiene: "Higiene do repositório",
+};
+
+const oQueELido: Array<{ id: Categoria; texto: string }> = [
+  { id: "segredos", texto: "Chaves de AWS, GitHub, Stripe, Mercado Pago, OpenAI, Discord e outras; senhas atribuídas no código; arquivos como .env e .pem versionados." },
+  { id: "actions", texto: "Actions sem fixação por commit, pull_request_target e permissões write-all." },
+  { id: "infraestrutura", texto: "Dockerfile rodando como root, Kubernetes privilegiado, Terraform aberto para 0.0.0.0/0." },
+  { id: "aplicacao", texto: "eval, execução de comandos, desserialização insegura e HTML sem sanitização em 9 linguagens." },
+  { id: "supply-chain", texto: "Dependências em latest ou *, pacotes instalados direto do Git, lockfile ausente." },
+  { id: "higiene", texto: "Licença e política de segurança (SECURITY.md)." },
 ];
 
-const rotuloSeveridade: Record<Severidade, string> = { critica: "Crítica", alta: "Alta", media: "Média", baixa: "Baixa", informativa: "Informativa" };
-const rotuloConfianca = { alta: "Alta", media: "Média", baixa: "Baixa" } as const;
+const foraDoAlcance = [
+  "O código nunca é executado e as dependências não são instaladas. Por isso não há busca de CVEs conhecidas.",
+  "Só o branch padrão é lido. Um segredo apagado em commit antigo continua no histórico e não aparece aqui.",
+  "Repositórios privados ficam de fora, assim como arquivos binários, arquivos acima de 512 KB e o que passar de 1.500 arquivos.",
+  "Regras de padrão erram. Trate cada achado como algo a conferir, não como sentença.",
+];
 
-function formatarBytes(bytes: number) { return new Intl.NumberFormat("pt-BR", { style: "unit", unit: "kilobyte", maximumFractionDigits: 1 }).format(bytes / 1024); }
+const rotuloConfianca = { alta: "alta", media: "média", baixa: "baixa" } as const;
+const rotulo: Record<Severidade, string> = { critica: "Crítica", alta: "Alta", media: "Média", baixa: "Baixa", informativa: "Informativa" };
+const ordem: Severidade[] = ["critica", "alta", "media", "baixa", "informativa"];
+const faixas = [
+  { ate: 30, nome: "Risco crítico" },
+  { ate: 55, nome: "Risco alto" },
+  { ate: 75, nome: "Atenção necessária" },
+  { ate: 90, nome: "Boa" },
+  { ate: 101, nome: "Excelente" },
+];
+
+function formatarBytes(bytes: number) {
+  return new Intl.NumberFormat("pt-BR", { style: "unit", unit: "kilobyte", maximumFractionDigits: 0 }).format(bytes / 1024);
+}
 
 function baixarJson(relatorio: Relatorio) {
   const blob = new Blob([JSON.stringify(relatorio, null, 2)], { type: "application/json" });
@@ -29,124 +57,263 @@ function baixarJson(relatorio: Relatorio) {
   URL.revokeObjectURL(url);
 }
 
-function Score({ valor }: { valor: number }) {
-  const cor = valor >= 75 ? "var(--success)" : valor >= 55 ? "var(--warning)" : "var(--danger)";
+// ---------------------------------------------------------------- componentes
+
+function TrechoCodigo({ trecho, linha, severidade }: { trecho: Trecho; linha: number; severidade: Severidade }) {
   return (
-    <div className="score-ring" style={{ background: `conic-gradient(${cor} ${valor * 3.6}deg, #24262a 0deg)` }} aria-label={`Nota ${valor} de 100`}>
-      <div><strong>{valor}</strong><span>/100</span></div>
-    </div>
+    <pre className="trecho" tabIndex={0} aria-label={`Trecho do arquivo, linhas ${trecho.inicio} a ${trecho.inicio + trecho.linhas.length - 1}`}>
+      <code>
+        {trecho.linhas.map((texto, i) => {
+          const numero = trecho.inicio + i;
+          const marcada = numero === linha;
+          return (
+            <span key={numero} className={marcada ? `l marcada ${severidade}` : "l"} aria-current={marcada ? "true" : undefined}>
+              <span className="n" aria-hidden="true">{numero}</span>
+              <span className="t">{texto || " "}</span>
+            </span>
+          );
+        })}
+      </code>
+    </pre>
   );
 }
 
 function CartaoAchado({ achado }: { achado: Achado }) {
+  const onde = achado.linha > 0 ? `linha ${achado.linha}` : achado.arquivo === "(repositório)" ? "" : "arquivo inteiro";
   return (
-    <details className="finding-card">
-      <summary>
-        <span className={`severity-dot ${achado.severidade}`} aria-hidden="true" />
-        <span className="finding-main"><strong>{achado.titulo}</strong><small>{achado.arquivo}:{achado.linha}</small></span>
-        <span className={`severity-label ${achado.severidade}`}>{rotuloSeveridade[achado.severidade]}</span>
-        <ChevronDown size={17} className="chevron" aria-hidden="true" />
-      </summary>
-      <div className="finding-detail">
-        <div><span>Impacto</span><p>{achado.impacto}</p></div>
-        <div><span>Como corrigir</span><p>{achado.recomendacao}</p></div>
-        <div className="finding-meta"><span>Confiança: {rotuloConfianca[achado.confianca]}</span><a href={achado.referencia} target="_blank" rel="noreferrer">Referência técnica <ExternalLink size={13} /></a></div>
-      </div>
-    </details>
+    <article className={`achado ${achado.severidade}`}>
+      <header>
+        <h4>{achado.titulo}</h4>
+        <p className="achado-meta">
+          <span className={`sev ${achado.severidade}`}>{rotulo[achado.severidade]}</span>
+          {onde && <span>{onde}</span>}
+          <span>confiança {rotuloConfianca[achado.confianca]}</span>
+        </p>
+      </header>
+      {achado.trecho && <TrechoCodigo trecho={achado.trecho} linha={achado.linha} severidade={achado.severidade} />}
+      <dl>
+        <dt>Por que importa</dt><dd>{achado.impacto}</dd>
+        <dt>O que fazer</dt><dd>{achado.recomendacao}</dd>
+      </dl>
+      <a className="ref" href={achado.referencia} target="_blank" rel="noreferrer">Ler a referência</a>
+    </article>
   );
 }
 
-function RelatorioView({ relatorio, aoReiniciar }: { relatorio: Relatorio; aoReiniciar: () => void }) {
-  const [filtro, setFiltro] = useState<Categoria | "todos">("todos");
-  const achados = useMemo(() => filtro === "todos" ? relatorio.achados : relatorio.achados.filter((item) => item.categoria === filtro), [filtro, relatorio]);
+function Medidor({ score, classificacao }: { score: number; classificacao: string }) {
   return (
-    <main className="report-shell" id="relatorio">
-      <div className="report-heading">
-        <div><span className="eyebrow"><CircleDot size={14} /> Análise concluída</span><h1>{relatorio.repositorio.proprietario}<span>/</span>{relatorio.repositorio.nome}</h1><p>Referência <code>{relatorio.repositorio.referencia}</code> · {relatorio.estatisticas.arquivosAnalisados} arquivos · {formatarBytes(relatorio.estatisticas.bytesAnalisados)}</p></div>
-        <div className="report-actions"><button className="button secondary" onClick={aoReiniciar}>Nova análise</button><button className="button primary compact" onClick={() => baixarJson(relatorio)}><Download size={16} /> Exportar JSON</button></div>
+    <figure className="medidor" aria-label={`Nota ${score} de 100: ${classificacao}`}>
+      <div className="medidor-nota"><strong>{score}</strong><span>de 100</span></div>
+      <div className="medidor-escala" aria-hidden="true">
+        {faixas.map((f, i) => {
+          const de = i === 0 ? 0 : faixas[i - 1]!.ate;
+          const ativa = score >= de && score < f.ate;
+          return <span key={f.nome} className={ativa ? "faixa ativa" : "faixa"} style={{ flexGrow: Math.min(f.ate, 100) - de }}>{f.nome}</span>;
+        })}
+        <i className="ponteiro" style={{ left: `${score}%` }} />
       </div>
-      <section className="score-panel" aria-labelledby="visao-geral">
-        <Score valor={relatorio.score} />
-        <div className="score-copy"><span id="visao-geral">Classificação</span><h2>{relatorio.classificacao}</h2><p>{relatorio.achados.length ? `${relatorio.achados.length} pontos de atenção encontrados pela análise estática.` : "Nenhum problema foi identificado pelas regras atuais."}</p></div>
-        <div className="score-stats"><div><strong>{relatorio.achados.filter((a) => a.severidade === "critica" || a.severidade === "alta").length}</strong><span>prioridade alta</span></div><div><strong>{relatorio.estatisticas.arquivosIgnorados}</strong><span>arquivos ignorados</span></div></div>
+    </figure>
+  );
+}
+
+// ---------------------------------------------------------------- relatório
+
+function RelatorioView({ relatorio, aoReiniciar }: { relatorio: Relatorio; aoReiniciar: () => void }) {
+  const [severidades, setSeveridades] = useState<Set<Severidade>>(new Set());
+  const [categoria, setCategoria] = useState<Categoria | "todas">("todas");
+
+  const contagem = useMemo(() => {
+    const c = Object.fromEntries(ordem.map((s) => [s, 0])) as Record<Severidade, number>;
+    for (const a of relatorio.achados) c[a.severidade] += 1;
+    return c;
+  }, [relatorio]);
+
+  const grupos = useMemo(() => {
+    const filtrados = relatorio.achados.filter((a) => (severidades.size === 0 || severidades.has(a.severidade)) && (categoria === "todas" || a.categoria === categoria));
+    const mapa = new Map<string, Achado[]>();
+    for (const a of filtrados) mapa.set(a.arquivo, [...(mapa.get(a.arquivo) ?? []), a]);
+    return [...mapa.entries()];
+  }, [relatorio, severidades, categoria]);
+
+  const alternar = (s: Severidade) => setSeveridades((atual) => {
+    const novo = new Set(atual);
+    if (novo.has(s)) novo.delete(s); else novo.add(s);
+    return novo;
+  });
+
+  const { repositorio: repo, estatisticas: est } = relatorio;
+  const total = grupos.reduce((n, [, itens]) => n + itens.length, 0);
+
+  return (
+    <main className="relatorio" id="relatorio" tabIndex={-1}>
+      <section className="ficha">
+        <p className="ficha-repo">
+          <a href={repo.url} target="_blank" rel="noreferrer">{repo.proprietario}/<b>{repo.nome}</b></a>
+        </p>
+        <p className="ficha-dados">
+          Branch <code>{repo.referencia}</code>, {est.arquivosAnalisados} arquivos lidos ({formatarBytes(est.bytesAnalisados)}), {est.arquivosIgnorados} ignorados.
+          {est.achadosOmitidos > 0 && ` ${est.achadosOmitidos} ocorrências repetidas foram omitidas para o relatório não virar uma lista infinita.`}
+        </p>
+        <Medidor score={relatorio.score} classificacao={relatorio.classificacao} />
+        <div className="ficha-acoes">
+          <button type="button" className="botao" onClick={aoReiniciar}>Inspecionar outro</button>
+          <button type="button" className="botao secundario" onClick={() => baixarJson(relatorio)}>Baixar JSON</button>
+        </div>
       </section>
-      <div className="report-grid">
-        <aside className="filters" aria-label="Filtros por categoria">
-          <button className={filtro === "todos" ? "active" : ""} onClick={() => setFiltro("todos")}><span>Todos os achados</span><strong>{relatorio.achados.length}</strong></button>
-          {categorias.map((cat) => <button key={cat.id} className={filtro === cat.id ? "active" : ""} onClick={() => setFiltro(cat.id)}><span>{cat.nome}</span><strong>{relatorio.resumo[cat.id]}</strong></button>)}
-        </aside>
-        <section className="findings" aria-live="polite">
-          <div className="findings-heading"><div><h2>Descobertas</h2><p>{achados.length} {achados.length === 1 ? "resultado" : "resultados"} nesta visualização</p></div><span className="legend"><i className="severity-dot critica" /> Crítica <i className="severity-dot alta" /> Alta <i className="severity-dot media" /> Média</span></div>
-          {achados.length ? achados.map((achado) => <CartaoAchado key={achado.id} achado={achado} />) : <div className="empty-state"><Check size={28} /><h3>Nenhum achado nesta categoria</h3><p>As regras atuais não identificaram pontos de atenção aqui.</p></div>}
+
+      {relatorio.achados.length === 0 ? (
+        <section className="vazio">
+          <h2>Nada encontrado pelas regras atuais.</h2>
+          <p>Isso não garante que o repositório seja seguro. Confira a lista do que fica de fora da análise na página inicial.</p>
         </section>
-      </div>
-      <p className="report-notice"><AlertTriangle size={15} /> {relatorio.aviso}</p>
+      ) : (
+        <div className="relatorio-corpo">
+          <aside className="filtros" aria-label="Filtros">
+            <fieldset>
+              <legend>Severidade</legend>
+              {ordem.filter((s) => contagem[s] > 0).map((s) => (
+                <label key={s} className={`chip ${s}`}>
+                  <input type="checkbox" checked={severidades.has(s)} onChange={() => alternar(s)} />
+                  <span>{rotulo[s]}</span><b>{contagem[s]}</b>
+                </label>
+              ))}
+            </fieldset>
+            <label className="campo-select">
+              <span>Categoria</span>
+              <select value={categoria} onChange={(e) => setCategoria(e.target.value as Categoria | "todas")}>
+                <option value="todas">Todas ({relatorio.achados.length})</option>
+                {(Object.keys(nomeCategoria) as Categoria[]).filter((c) => relatorio.resumo[c] > 0).map((c) => (
+                  <option key={c} value={c}>{nomeCategoria[c]} ({relatorio.resumo[c]})</option>
+                ))}
+              </select>
+            </label>
+          </aside>
+
+          <section className="arquivos" aria-live="polite" aria-label={`${total} achados`}>
+            {grupos.length === 0 && <p className="sem-filtro">Nenhum achado com esses filtros.</p>}
+            {grupos.map(([arquivo, itens]) => (
+              <section key={arquivo} className="arquivo">
+                <h3>{arquivo === "(repositório)" ? "Repositório como um todo" : <code>{arquivo}</code>}<span>{itens.length}</span></h3>
+                {itens.map((a) => <CartaoAchado key={a.id} achado={a} />)}
+              </section>
+            ))}
+          </section>
+        </div>
+      )}
+      <p className="aviso">{relatorio.aviso}</p>
     </main>
   );
 }
 
-export function RepoGuardApp() {
+// ---------------------------------------------------------------- página inicial
+
+const exemplo: Achado = {
+  id: "exemplo", regra: "secret-generic", titulo: "Senha escrita direto no código", categoria: "segredos", severidade: "alta", confianca: "media",
+  arquivo: "src/config/banco.ts", linha: 14, coluna: 13,
+  trecho: { inicio: 12, linhas: ["export const banco = {", "  host: process.env.DB_HOST,", '  password: "Tr0u*****&3",', "};"] },
+  impacto: "Qualquer pessoa com acesso ao repositório, ou ao histórico dele, consegue usar essa credencial.",
+  recomendacao: "Mova o valor para variável de ambiente e troque a senha no banco. Apagar a linha não basta.",
+  referencia: "https://docs.github.com/pt/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository",
+};
+
+export function RepoGuardApp({ catalogo }: { catalogo?: Record<Categoria, number> }) {
   const [url, setUrl] = useState("");
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
   const [relatorio, setRelatorio] = useState<Relatorio | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  async function analisar(event: FormEvent) {
-    event.preventDefault(); setErro(""); setCarregando(true);
+  async function inspecionar(event: FormEvent) {
+    event.preventDefault();
+    setErro("");
+    setCarregando(true);
     try {
-      const response = await fetch("/api/scan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
+      const alvo = /^https?:\/\//i.test(url.trim()) ? url.trim() : `https://github.com/${url.trim().replace(/^github\.com\//i, "")}`;
+      const response = await fetch("/api/scan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: alvo }) });
       const data: unknown = await response.json();
-      if (!response.ok) throw new Error(typeof data === "object" && data && "erro" in data && typeof data.erro === "string" ? data.erro : "Não foi possível concluir a análise.");
+      if (!response.ok) throw new Error(typeof data === "object" && data && "erro" in data && typeof data.erro === "string" ? data.erro : "A inspeção não terminou. Tente de novo em instantes.");
       setRelatorio(data as Relatorio);
       window.setTimeout(() => document.getElementById("relatorio")?.focus(), 0);
-    } catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível concluir a análise."); }
-    finally { setCarregando(false); }
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "A inspeção não terminou. Tente de novo em instantes.");
+    } finally {
+      setCarregando(false);
+    }
   }
 
-  function reiniciar() { setRelatorio(null); setUrl(""); setErro(""); window.setTimeout(() => inputRef.current?.focus(), 0); }
-  if (relatorio) return <><Cabecalho /><RelatorioView relatorio={relatorio} aoReiniciar={reiniciar} /></>;
+  function reiniciar() {
+    setRelatorio(null);
+    setErro("");
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  }
 
   return (
-    <div className="site-shell">
-      <Cabecalho />
-      <main>
-        <section className="hero">
-          <div className="hero-glow" aria-hidden="true" />
-          <div className="hero-copy">
-            <span className="eyebrow"><Sparkles size={14} /> Scanner estático e gratuito</span>
-            <h1>A segurança começa no seu <em>repositório.</em></h1>
-            <p>Descubra segredos expostos, configurações frágeis e padrões de código inseguros antes que se tornem incidentes.</p>
-            <form className="scan-form" onSubmit={analisar}>
-              <label htmlFor="repo-url">URL do repositório público</label>
-              <div className={`input-wrap ${erro ? "invalid" : ""}`}><GitFork size={20} aria-hidden="true" /><input ref={inputRef} id="repo-url" type="url" inputMode="url" autoComplete="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://github.com/proprietario/repositorio" required maxLength={300} aria-describedby={erro ? "form-error" : "form-help"} /><button type="submit" className="button primary" disabled={carregando}>{carregando ? <><LoaderCircle size={18} className="spin" /> Analisando…</> : <><ScanLine size={18} /> Analisar repositório</>}</button></div>
-              {erro ? <p className="form-error" id="form-error" role="alert"><AlertTriangle size={15} />{erro}</p> : <p className="form-help" id="form-help"><LockKeyhole size={14} /> Apenas repositórios públicos. Nenhum conteúdo é armazenado.</p>}
+    <div className="pagina">
+      <header className="topo">
+        <Link href="/" className="marca" onClick={(e) => { if (relatorio) { e.preventDefault(); reiniciar(); } }}>RepoGuard</Link>
+        <nav aria-label="Links">
+          <a href={COMMITGUARD_URL} target="_blank" rel="noreferrer">CommitGuard</a>
+          <a href={GITHUB_URL} target="_blank" rel="noreferrer">Código-fonte</a>
+        </nav>
+      </header>
+
+      {relatorio ? <RelatorioView relatorio={relatorio} aoReiniciar={reiniciar} /> : (
+        <main>
+          <section className="abertura">
+            <h1>Cole um repositório público e veja a linha de cada problema.</h1>
+            <p className="lead">Segredos expostos, workflows frágeis, contêineres rodando como root e código inseguro, cada um com o trecho, o motivo e a correção.</p>
+
+            <form className="inspecao" onSubmit={inspecionar} noValidate>
+              <label htmlFor="repo-url">Endereço do repositório no GitHub</label>
+              <div className={erro ? "linha-url invalida" : "linha-url"}>
+                <input
+                  ref={inputRef} id="repo-url" type="text" inputMode="url" autoComplete="off" spellCheck={false}
+                  value={url} onChange={(e) => setUrl(e.target.value)} placeholder="github.com/dono/repositorio"
+                  required maxLength={300} aria-invalid={erro ? true : undefined} aria-describedby={erro ? "erro-url" : "ajuda-url"}
+                />
+                <button type="submit" className="botao" disabled={carregando}>{carregando ? "Inspecionando…" : "Inspecionar"}</button>
+              </div>
+              {erro
+                ? <p className="erro" id="erro-url" role="alert">{erro}</p>
+                : <p className="ajuda" id="ajuda-url">{carregando ? "Baixando o branch padrão e lendo os arquivos. Repositórios grandes levam até meio minuto." : "Só repositórios públicos. O código é lido em memória e descartado quando o relatório sai."}</p>}
             </form>
-            <div className="trust-row"><span><Check size={14} /> Sem cadastro</span><span><Check size={14} /> Sem cookies</span><span><Check size={14} /> Sem execução de código</span></div>
-          </div>
-          <div className="preview-card" aria-label="Exemplo de visão geral do relatório">
-            <div className="preview-top"><span><i /> Visão geral da análise</span><small>exemplo</small></div>
-            <div className="preview-score"><div className="mini-score"><strong>82</strong><span>/100</span></div><div><span>Classificação</span><strong>Boa</strong><p>3 pontos de atenção encontrados</p></div></div>
-            <div className="preview-findings"><div><i className="severity-dot alta" /><span><strong>Token com escopo amplo</strong><small>.github/workflows/deploy.yml</small></span><b>Alta</b></div><div><i className="severity-dot media" /><span><strong>Imagem sem versão fixa</strong><small>Dockerfile</small></span><b>Média</b></div><div><i className="severity-dot baixa" /><span><strong>Política de segurança ausente</strong><small>Repositório</small></span><b>Baixa</b></div></div>
-            <div className="preview-foot"><ShieldCheck size={16} /> Análise somente leitura</div>
-          </div>
-          <a className="scroll-hint" href="#como-funciona">Entenda a análise <ArrowDown size={14} /></a>
-        </section>
+          </section>
 
-        <section className="how" id="como-funciona">
-          <div className="section-heading"><span className="eyebrow">Cobertura ampla</span><h2>Uma revisão objetiva, em poucos instantes.</h2><p>O RepoGuard inspeciona arquivos de texto sem instalar dependências nem executar qualquer conteúdo do repositório.</p></div>
-          <div className="category-grid">{categorias.map((cat, indice) => { const Icone = cat.icone; return <article key={cat.id}><span className="category-index">0{indice + 1}</span><Icone size={23} /><h3>{cat.nome}</h3><p>{cat.descricao}</p></article>; })}</div>
-        </section>
+          <section className="demonstracao" aria-label="Exemplo de achado">
+            <p className="legenda">Um achado é assim:</p>
+            <div className="arquivo">
+              <h3><code>{exemplo.arquivo}</code></h3>
+              <CartaoAchado achado={exemplo} />
+            </div>
+          </section>
 
-        <section className="privacy">
-          <div className="privacy-icon"><LockKeyhole size={25} /></div><div><span className="eyebrow">Privacidade por princípio</span><h2>Seu código passa pela análise. Não fica por aqui.</h2><p>O conteúdo é processado temporariamente em memória e descartado ao fim da solicitação. Não há banco de dados, histórico, conta, cookies ou rastreamento.</p></div>
-          <ul><li><Check size={15} /> Somente leitura</li><li><Check size={15} /> Processamento temporário</li><li><Check size={15} /> Relatório local no navegador</li></ul>
-        </section>
-      </main>
-      <Rodape />
+          <section className="escopo">
+            <div>
+              <h2>O que é lido</h2>
+              <ul className="lista-lida">
+                {oQueELido.map((item) => (
+                  <li key={item.id}>
+                    <h3>{nomeCategoria[item.id]}{catalogo && <span>{catalogo[item.id]} {catalogo[item.id] === 1 ? "regra" : "regras"}</span>}</h3>
+                    <p>{item.texto}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h2>O que fica de fora</h2>
+              <ul className="lista-fora">{foraDoAlcance.map((t) => <li key={t}>{t}</li>)}</ul>
+              <div className="ponte">
+                <h3>Antes do commit</h3>
+                <p>As regras de segredo daqui são as mesmas do <a href={COMMITGUARD_URL} target="_blank" rel="noreferrer">CommitGuard</a>, um hook que roda no seu computador e barra a chave antes que ela entre no histórico.</p>
+              </div>
+            </div>
+          </section>
+        </main>
+      )}
+
+      <footer className="rodape">
+        <p>RepoGuard é um projeto de estudo de Bruno A. Vasconcellos. Não guarda nada, não usa cookies e não substitui uma auditoria.</p>
+      </footer>
     </div>
   );
 }
-
-function Cabecalho() { const githubUrl = process.env.NEXT_PUBLIC_GITHUB_URL || "https://github.com/"; return <header className="topbar"><Link href="/" className="brand" aria-label="RepoGuard — página inicial"><span><ShieldCheck size={20} /></span>RepoGuard</Link><nav aria-label="Navegação principal"><Link href="/#como-funciona">Como funciona</Link><a href={githubUrl} target="_blank" rel="noreferrer"><GitFork size={16} /> Projeto no GitHub</a></nav></header>; }
-function Rodape() { return <footer><div><Link href="/" className="brand"><span><ShieldCheck size={18} /></span>RepoGuard</Link><p>Segurança automatizada para repositórios públicos.</p></div><p>Resultados automatizados podem conter falsos positivos e não substituem uma auditoria.</p></footer>; }
